@@ -5,15 +5,14 @@
 
 #define CAPACITY 256
 
-typedef struct {
+typedef struct Entry {
   string key;
   int value;
-  bool occupied;
-  bool deleted;
+  struct Entry *next;
 } Entry;
 
 typedef struct {
-  Entry *entries;
+  Entry **entries;
   int size;
 } HashTable;
 
@@ -40,7 +39,7 @@ HashTable *hashtable_create(void) {
     exit(1);
   }
 
-  hashtable->entries = calloc(CAPACITY, sizeof(Entry));
+  hashtable->entries = calloc(CAPACITY, sizeof(Entry *));
 
   if (hashtable->entries == NULL) {
     printf("Failed to allocate memory for entries!\n");
@@ -57,10 +56,15 @@ HashTable *hashtable_create(void) {
 
 void hashtable_destroy(HashTable *hashtable) {
   for (int i = 0; i < CAPACITY; i++) {
-    Entry *entry = hashtable->entries + i;
+    Entry *entry = hashtable->entries[i];
 
-    if (entry->occupied) {
+    while (entry != NULL) {
+      Entry *next = entry->next;
+
       free(entry->key);
+      free(entry);
+
+      entry = next;
     }
   }
 
@@ -70,78 +74,56 @@ void hashtable_destroy(HashTable *hashtable) {
 
 void hashtable_add(HashTable *hashtable, string key, int value) {
   int index = hash(key);
-  int first_deleted = -1;
 
-  for (int i = 0; i < CAPACITY; i++) {
-    int pos = (index + i) % CAPACITY;
+  Entry *entry = hashtable->entries[index];
 
-    Entry *entry = hashtable->entries + pos;
-
-    if (entry->deleted && first_deleted == -1) {
-      first_deleted = pos;
-    }
-
-    if (!entry->occupied && !entry->deleted) {
-      int insert_pos = (first_deleted != -1) ? first_deleted : pos;
-
-      Entry *insert_entry = hashtable->entries + insert_pos;
-
-      insert_entry->key = malloc(strlen(key) + 1);
-
-      strcpy(insert_entry->key, key);
-
-      insert_entry->value = value;
-      insert_entry->occupied = true;
-      insert_entry->deleted = false;
-
-      hashtable->size++;
-
-      return;
-    }
-
-    if (entry->occupied && !entry->deleted && strcmp(entry->key, key) == 0) {
+  while (entry != NULL) {
+    if (strcmp(entry->key, key) == 0) {
       entry->value = value;
 
       return;
     }
+
+    entry = entry->next;
   }
 
-  if (first_deleted != -1) {
-    Entry *entry = hashtable->entries + first_deleted;
+  Entry *new_entry = malloc(sizeof(Entry));
+  if (new_entry == NULL) {
+    printf("Failed to allocate memory for entry!\n");
 
-    entry->key = malloc(strlen(key) + 1);
-
-    strcpy(entry->key, key);
-
-    entry->value = value;
-    entry->occupied = true;
-    entry->deleted = false;
-
-    hashtable->size++;
-
-    return;
+    exit(1);
   }
 
-  printf("Hash table is full!\n");
+  new_entry->key = malloc(strlen(key) + 1);
+  if (new_entry->key == NULL) {
+    printf("Failed to allocate memory for key!\n");
 
-  exit(1);
+    free(new_entry);
+
+    exit(1);
+  }
+
+  strcpy(new_entry->key, key);
+
+  new_entry->value = value;
+  new_entry->next = hashtable->entries[index];
+
+  hashtable->entries[index] = new_entry;
+
+  hashtable->size++;
 }
 
 bool hashtable_exists(HashTable *hashtable, string key) {
   int index = hash(key);
 
-  for (int i = 0; i < CAPACITY; i++) {
-    int pos = (index + i) % CAPACITY;
+  Entry *entry = hashtable->entries[index];
 
-    Entry *entry = hashtable->entries + pos;
-
-    if (!entry->occupied && !entry->deleted) {
-      return false;
-    }
-
-    if (entry->occupied && !entry->deleted && strcmp(entry->key, key) == 0) {
+  while (entry != NULL) {
+    if (strcmp(entry->key, key) == 0) {
       return true;
     }
+
+    entry = entry->next;
   }
 
   return false;
@@ -150,20 +132,14 @@ bool hashtable_exists(HashTable *hashtable, string key) {
 int hashtable_get(HashTable *hashtable, string key) {
   int index = hash(key);
 
-  for (int i = 0; i < CAPACITY; i++) {
-    int pos = (index + i) % CAPACITY;
+  Entry *entry = hashtable->entries[index];
 
-    Entry *entry = hashtable->entries + pos;
-
-    if (!entry->occupied && !entry->deleted) {
-      printf("Key not found: %s\n", key);
-
-      exit(1);
-    }
-
-    if (entry->occupied && !entry->deleted && strcmp(entry->key, key) == 0) {
+  while (entry != NULL) {
+    if (strcmp(entry->key, key) == 0) {
       return entry->value;
     }
+
+    entry = entry->next;
   }
 
   printf("Key not found: %s\n", key);
@@ -174,25 +150,27 @@ int hashtable_get(HashTable *hashtable, string key) {
 void hashtable_remove(HashTable *hashtable, string key) {
   int index = hash(key);
 
-  for (int i = 0; i < CAPACITY; i++) {
-    int pos = (index + i) % CAPACITY;
+  Entry *entry = hashtable->entries[index];
+  Entry *prev = NULL;
 
-    Entry *entry = hashtable->entries + pos;
+  while (entry != NULL) {
+    if (strcmp(entry->key, key) == 0) {
+      if (prev == NULL) {
+        hashtable->entries[index] = entry->next;
+      } else {
+        prev->next = entry->next;
+      }
 
-    if (!entry->occupied && !entry->deleted) {
-      return;
-    }
-
-    if (entry->occupied && !entry->deleted && strcmp(entry->key, key) == 0) {
       free(entry->key);
-
-      entry->key = NULL;
-      entry->deleted = true;
+      free(entry);
 
       hashtable->size--;
 
       return;
     }
+    
+    prev = entry;
+    entry = entry->next;
   }
 }
 
